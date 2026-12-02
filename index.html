@@ -1,0 +1,478 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Bladder Diary</title>
+<meta name="theme-color" content="#0f6e74">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<style>
+  :root{
+    --bg:#f4f6f6; --card:#ffffff; --ink:#16201f; --muted:#5f6d6c; --line:#dfe5e4;
+    --accent:#0f6e74; --accent-ink:#ffffff; --bar:#1b8a8f; --bar2:#9fd3d3; --danger:#b3261e;
+  }
+  @media (prefers-color-scheme: dark){
+    :root{ --bg:#0f1414; --card:#182020; --ink:#e7eeed; --muted:#9aaaa8; --line:#2a3534;
+      --accent:#3fb5b9; --accent-ink:#06201f; --bar:#3fb5b9; --bar2:#2c5e60; --danger:#ff8a80; }
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;background:var(--bg);color:var(--ink);
+    font:16px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+  main{max-width:640px;margin:0 auto;padding:12px 12px calc(24px + env(safe-area-inset-bottom))}
+  header{display:flex;align-items:center;justify-content:space-between;padding:4px 4px 12px}
+  h1{font-size:1.25rem;margin:0}
+  h2{font-size:1rem;margin:0 0 10px}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px;margin-bottom:12px}
+  label{display:block;font-size:.8rem;color:var(--muted);margin-bottom:4px}
+  input{width:100%;font:inherit;font-size:1.15rem;padding:12px;border-radius:10px;
+    border:1px solid var(--line);background:var(--bg);color:var(--ink)}
+  input:focus{outline:2px solid var(--accent);outline-offset:0}
+  .row{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+  .row3{display:grid;grid-template-columns:1fr 1fr;gap:10px;align-items:end}
+  .row3 > :first-child{grid-column:1 / -1}
+  button{font:inherit;border:0;border-radius:10px;padding:12px 14px;cursor:pointer;
+    background:var(--bg);color:var(--ink);border:1px solid var(--line);min-height:48px}
+  button.primary{background:var(--accent);color:var(--accent-ink);border-color:var(--accent);font-weight:600}
+  button.small{min-height:36px;padding:6px 10px;font-size:.9rem}
+  .full{width:100%;margin-top:10px}
+  .err{color:var(--danger);font-size:.9rem;min-height:1.2em;margin-top:6px}
+  .tabs{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-bottom:10px}
+  .tabs button[aria-pressed="true"]{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
+  .nav{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px}
+  .nav .title{font-weight:600;text-align:center;flex:1}
+  canvas{width:100%;height:240px;display:block}
+  .stats{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin-top:10px;text-align:center}
+  .stats div{background:var(--bg);border-radius:10px;padding:8px 4px}
+  .stats b{display:block;font-size:1.05rem}
+  .stats span{font-size:.72rem;color:var(--muted)}
+  ul{list-style:none;margin:0;padding:0}
+  li{display:flex;align-items:center;justify-content:space-between;padding:10px 2px;border-bottom:1px solid var(--line)}
+  li:last-child{border-bottom:0}
+  li .t{font-variant-numeric:tabular-nums;font-weight:600;width:4.5em}
+  li .v{flex:1;font-variant-numeric:tabular-nums}
+  li.tot{cursor:pointer}
+  .empty{color:var(--muted);text-align:center;padding:12px}
+  .actions{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+  .muted{color:var(--muted);font-size:.85rem}
+  .toast{position:fixed;left:50%;bottom:calc(20px + env(safe-area-inset-bottom));transform:translateX(-50%);
+    background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:10px;opacity:0;transition:opacity .2s;pointer-events:none}
+  .toast.show{opacity:1}
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>Bladder Diary</h1>
+    <button id="installBtn" class="small" hidden>Install</button>
+  </header>
+
+  <!-- Entry form -->
+  <section class="card" aria-labelledby="addH">
+    <h2 id="addH"><span id="formTitle">Add entry</span></h2>
+    <div class="row3">
+      <div>
+        <label for="fDate">Date</label>
+        <input id="fDate" type="date">
+      </div>
+      <div>
+        <label for="fTime">Time (24 h)</label>
+        <input id="fTime" type="text" inputmode="numeric" placeholder="HH:MM" maxlength="5" autocomplete="off">
+      </div>
+      <div>
+        <label for="fMl">Amount (mL)</label>
+        <input id="fMl" type="number" inputmode="numeric" min="0" max="5000" step="1" placeholder="mL">
+      </div>
+    </div>
+    <div class="row" style="margin-top:10px">
+      <button id="nowBtn" type="button">Now</button>
+      <button id="saveBtn" class="primary" type="button">Save</button>
+    </div>
+    <button id="cancelEdit" class="full" type="button" hidden>Cancel edit</button>
+    <div id="formErr" class="err" role="alert"></div>
+  </section>
+
+  <!-- Charts -->
+  <section class="card" aria-labelledby="chartH">
+    <h2 id="chartH" hidden>Charts</h2>
+    <div class="tabs" role="group" aria-label="Chart range">
+      <button data-view="day" aria-pressed="true">Day</button>
+      <button data-view="week" aria-pressed="false">Week</button>
+      <button data-view="month" aria-pressed="false">Month</button>
+    </div>
+    <div class="nav">
+      <button id="prevBtn" class="small" aria-label="Previous">◀</button>
+      <div class="title" id="periodTitle"></div>
+      <button id="nextBtn" class="small" aria-label="Next">▶</button>
+    </div>
+    <canvas id="chart" role="img" aria-label="Chart"></canvas>
+    <div class="stats" id="stats"></div>
+    <button id="todayBtn" class="small full" type="button">Go to today</button>
+  </section>
+
+  <!-- List -->
+  <section class="card" aria-labelledby="listH">
+    <h2 id="listH">Entries</h2>
+    <ul id="list"></ul>
+  </section>
+
+  <!-- Export -->
+  <section class="card" aria-labelledby="expH">
+    <h2 id="expH">Export &amp; backup</h2>
+    <button id="xlsxBtn" class="primary full" type="button" style="margin-top:0">Export to Excel (.xlsx)</button>
+    <div class="actions" style="margin-top:10px">
+      <button id="backupBtn" type="button">Backup file</button>
+      <button id="restoreBtn" type="button">Restore backup</button>
+    </div>
+    <input id="restoreFile" type="file" accept="application/json,.json" hidden>
+    <p class="muted">Data is stored only on this phone. Export or back up regularly.</p>
+  </section>
+</main>
+<div class="toast" id="toast"></div>
+
+<script>
+(() => {
+  'use strict';
+  const KEY = 'bladderDiary.v1';
+  const $ = id => document.getElementById(id);
+
+  // ---------- storage ----------
+  let entries = [];
+  try { entries = JSON.parse(localStorage.getItem(KEY) || '[]'); } catch { entries = []; }
+  const save = () => localStorage.setItem(KEY, JSON.stringify(entries));
+  if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(()=>{});
+
+  // ---------- date helpers (local time) ----------
+  const pad = n => String(n).padStart(2, '0');
+  const ymd = d => `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`;
+  const parseYmd = s => { const [y,m,d] = s.split('-').map(Number); return new Date(y, m-1, d); };
+  const addDays = (d, n) => new Date(d.getFullYear(), d.getMonth(), d.getDate()+n);
+  const weekStart = d => addDays(d, -((d.getDay()+6)%7)); // Monday
+  const DOW = ['Mon','Tue','Wed','Thu','Fri','Sat','Sun'];
+  const MON = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+  const fmtDay = d => `${['Sun','Mon','Tue','Wed','Thu','Fri','Sat'][d.getDay()]} ${d.getDate()} ${MON[d.getMonth()]} ${d.getFullYear()}`;
+  const nowHM = () => { const n = new Date(); return `${pad(n.getHours())}:${pad(n.getMinutes())}`; };
+  const toMin = t => { const [h,m] = t.split(':').map(Number); return h*60+m; };
+
+  // Accepts 730, 0730, 7:30, 7.30, 07:30 → "07:30"; null if invalid
+  function normTime(s){
+    s = (s||'').trim().replace(/[.\s]/g, ':');
+    let h, m;
+    if (/^\d{1,2}:\d{1,2}$/.test(s)) [h,m] = s.split(':').map(Number);
+    else if (/^\d{3,4}$/.test(s)) { h = Number(s.slice(0, s.length-2)); m = Number(s.slice(-2)); }
+    else if (/^\d{1,2}$/.test(s)) { h = Number(s); m = 0; }
+    else return null;
+    if (h > 23 || m > 59) return null;
+    return `${pad(h)}:${pad(m)}`;
+  }
+
+  // ---------- form ----------
+  let editingId = null;
+  const fDate = $('fDate'), fTime = $('fTime'), fMl = $('fMl'), err = $('formErr');
+  fDate.value = ymd(new Date());
+
+  // auto-insert colon while typing 4 digits
+  fTime.addEventListener('input', () => {
+    const digits = fTime.value.replace(/\D/g, '');
+    if (!fTime.value.includes(':') && digits.length >= 3) {
+      fTime.value = digits.slice(0, digits.length-2) + ':' + digits.slice(-2, digits.length);
+      if (digits.length > 4) fTime.value = digits.slice(0,2) + ':' + digits.slice(2,4);
+    }
+  });
+  fTime.addEventListener('blur', () => { const t = normTime(fTime.value); if (t) fTime.value = t; });
+
+  $('nowBtn').onclick = () => { fDate.value = ymd(new Date()); fTime.value = nowHM(); fMl.focus(); };
+
+  $('saveBtn').onclick = () => {
+    err.textContent = '';
+    const t = normTime(fTime.value);
+    const ml = Math.round(Number(fMl.value));
+    if (!fDate.value) return err.textContent = 'Choose a date.';
+    if (!t) return err.textContent = 'Enter a time in 24-hour format, e.g. 07:30 or 2215.';
+    if (!fMl.value || !(ml >= 0) || ml > 5000) return err.textContent = 'Enter an amount in mL (0–5000).';
+    if (editingId) {
+      const e = entries.find(x => x.id === editingId);
+      Object.assign(e, { date: fDate.value, time: t, ml });
+      toast('Entry updated');
+    } else {
+      entries.push({ id: Date.now().toString(36) + Math.random().toString(36).slice(2,6), date: fDate.value, time: t, ml });
+      toast(`Saved ${t} · ${ml} mL`);
+    }
+    save();
+    endEdit();
+    fTime.value = ''; fMl.value = '';
+    state.anchor = parseYmd(fDate.value);
+    render();
+  };
+
+  function startEdit(id){
+    const e = entries.find(x => x.id === id); if (!e) return;
+    editingId = id;
+    fDate.value = e.date; fTime.value = e.time; fMl.value = e.ml;
+    $('formTitle').textContent = 'Edit entry';
+    $('saveBtn').textContent = 'Update';
+    $('cancelEdit').hidden = false;
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+  function endEdit(){
+    editingId = null;
+    $('formTitle').textContent = 'Add entry';
+    $('saveBtn').textContent = 'Save';
+    $('cancelEdit').hidden = true;
+  }
+  $('cancelEdit').onclick = () => { endEdit(); fTime.value=''; fMl.value=''; };
+
+  // ---------- view state ----------
+  const state = { view: 'day', anchor: new Date() };
+  document.querySelectorAll('.tabs button').forEach(b => b.onclick = () => {
+    state.view = b.dataset.view;
+    document.querySelectorAll('.tabs button').forEach(x => x.setAttribute('aria-pressed', x === b));
+    render();
+  });
+  $('prevBtn').onclick = () => shift(-1);
+  $('nextBtn').onclick = () => shift(1);
+  $('todayBtn').onclick = () => { state.anchor = new Date(); render(); };
+  function shift(dir){
+    const a = state.anchor;
+    if (state.view === 'day') state.anchor = addDays(a, dir);
+    else if (state.view === 'week') state.anchor = addDays(a, 7*dir);
+    else state.anchor = new Date(a.getFullYear(), a.getMonth()+dir, 1);
+    render();
+  }
+
+  const byDate = d => entries.filter(e => e.date === d).sort((a,b) => toMin(a.time) - toMin(b.time));
+  function dayTotals(dates){
+    return dates.map(d => { const es = byDate(ymd(d)); return { d, n: es.length, total: es.reduce((s,e)=>s+e.ml,0), max: es.reduce((m,e)=>Math.max(m,e.ml),0) }; });
+  }
+
+  // ---------- render ----------
+  function render(){
+    const a = state.anchor;
+    let title, stats, listHtml;
+    if (state.view === 'day') {
+      const es = byDate(ymd(a));
+      title = fmtDay(a);
+      drawDay(es);
+      const total = es.reduce((s,e)=>s+e.ml,0);
+      stats = [[total,'Total mL'],[es.length,'Entries'],[es.length?Math.round(total/es.length):0,'Avg mL'],[es.reduce((m,e)=>Math.max(m,e.ml),0),'Max mL']];
+      $('listH').textContent = 'Entries this day';
+      listHtml = es.length ? es.map(e => `<li><span class="t">${e.time}</span><span class="v">${e.ml} mL</span>
+          <span><button class="small" data-edit="${e.id}">Edit</button> <button class="small" data-del="${e.id}" aria-label="Delete ${e.time}">✕</button></span></li>`).join('')
+        : `<li class="empty">No entries for this day.</li>`;
+    } else {
+      let days;
+      if (state.view === 'week') {
+        const s = weekStart(a);
+        days = Array.from({length:7}, (_,i) => addDays(s,i));
+        const e = days[6];
+        title = `${s.getDate()} ${MON[s.getMonth()]} – ${e.getDate()} ${MON[e.getMonth()]} ${e.getFullYear()}`;
+      } else {
+        const n = new Date(a.getFullYear(), a.getMonth()+1, 0).getDate();
+        days = Array.from({length:n}, (_,i) => new Date(a.getFullYear(), a.getMonth(), i+1));
+        title = `${MON[a.getMonth()]} ${a.getFullYear()}`;
+      }
+      const t = dayTotals(days);
+      drawTotals(t, state.view);
+      const withData = t.filter(x => x.n);
+      const sum = t.reduce((s,x)=>s+x.total,0), cnt = t.reduce((s,x)=>s+x.n,0);
+      stats = [[sum,'Total mL'],[withData.length?Math.round(sum/withData.length):0,'Avg mL/day'],
+               [withData.length?(cnt/withData.length).toFixed(1):0,'Avg entries/day'],[t.reduce((m,x)=>Math.max(m,x.max),0),'Max single mL']];
+      $('listH').textContent = 'Daily totals (tap a day to open it)';
+      listHtml = withData.length ? withData.map(x => `<li class="tot" data-day="${ymd(x.d)}"><span class="t">${DOW[(x.d.getDay()+6)%7]} ${x.d.getDate()}</span>
+          <span class="v">${x.total} mL</span><span class="muted">${x.n} entr${x.n===1?'y':'ies'}</span></li>`).join('')
+        : `<li class="empty">No entries in this period.</li>`;
+    }
+    $('periodTitle').textContent = title;
+    $('stats').innerHTML = stats.map(([v,l]) => `<div><b>${v}</b><span>${l}</span></div>`).join('');
+    $('list').innerHTML = listHtml;
+  }
+
+  $('list').addEventListener('click', ev => {
+    const t = ev.target.closest('[data-edit],[data-del],[data-day]'); if (!t) return;
+    if (t.dataset.edit) startEdit(t.dataset.edit);
+    else if (t.dataset.del) {
+      const e = entries.find(x => x.id === t.dataset.del);
+      if (e && confirm(`Delete ${e.time} – ${e.ml} mL?`)) {
+        entries = entries.filter(x => x !== e); save(); if (editingId === e.id) endEdit(); render(); toast('Deleted');
+      }
+    } else if (t.dataset.day) {
+      state.anchor = parseYmd(t.dataset.day); state.view = 'day';
+      document.querySelectorAll('.tabs button').forEach(x => x.setAttribute('aria-pressed', x.dataset.view === 'day'));
+      render();
+    }
+  });
+
+  // ---------- charts (plain canvas) ----------
+  const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+  function setup(){
+    const c = $('chart'), dpr = window.devicePixelRatio || 1;
+    const w = c.clientWidth, h = c.clientHeight;
+    c.width = w*dpr; c.height = h*dpr;
+    const ctx = c.getContext('2d'); ctx.setTransform(dpr,0,0,dpr,0,0);
+    ctx.clearRect(0,0,w,h);
+    ctx.font = '11px system-ui, sans-serif';
+    return { ctx, w, h, L: 40, R: 8, T: 20, B: 26 };
+  }
+  function niceMax(v){
+    if (v <= 0) return 100;
+    const p = Math.pow(10, Math.floor(Math.log10(v))), f = v/p;
+    return (f<=1?1:f<=2?2:f<=2.5?2.5:f<=5?5:10)*p;
+  }
+  function yAxis(g, max){
+    const { ctx, w, h, L, R, T, B } = g;
+    ctx.strokeStyle = css('--line'); ctx.fillStyle = css('--muted'); ctx.textAlign = 'right'; ctx.textBaseline = 'middle';
+    for (let i=0;i<=4;i++){
+      const v = max*i/4, y = T + (h-T-B)*(1-i/4);
+      ctx.beginPath(); ctx.moveTo(L,y); ctx.lineTo(w-R,y); ctx.stroke();
+      ctx.fillText(Math.round(v), L-6, y);
+    }
+    ctx.save(); ctx.textAlign='left'; ctx.textBaseline='bottom'; ctx.fillText('mL', L+4, T-3); ctx.restore();
+  }
+  function drawDay(es){
+    const g = setup(), { ctx, w, h, L, R, T, B } = g;
+    const max = niceMax(Math.max(0, ...es.map(e=>e.ml)));
+    yAxis(g, max);
+    const pw = w-L-R, ph = h-T-B;
+    ctx.fillStyle = css('--muted'); ctx.textAlign='center'; ctx.textBaseline='top';
+    for (let hr=0; hr<=24; hr+=3){
+      const x = L + pw*hr/24;
+      ctx.fillText(pad(hr%24===0&&hr?24:hr)+'', x, h-B+6);
+    }
+    const bw = Math.max(4, Math.min(14, pw/60));
+    ctx.fillStyle = css('--bar');
+    es.forEach(e => {
+      const x = L + pw*toMin(e.time)/1440, bh = ph*e.ml/max;
+      ctx.fillRect(x-bw/2, T+ph-bh, bw, bh);
+    });
+    if (!es.length){ ctx.fillStyle=css('--muted'); ctx.textBaseline='middle'; ctx.fillText('No data', L+pw/2, T+ph/2); }
+    $('chart').setAttribute('aria-label', `Day chart: ${es.length} entries`);
+  }
+  function drawTotals(t, view){
+    const g = setup(), { ctx, w, h, L, R, T, B } = g;
+    const max = niceMax(Math.max(0, ...t.map(x=>x.total)));
+    yAxis(g, max);
+    const pw = w-L-R, ph = h-T-B, slot = pw/t.length, bw = slot*0.7;
+    const today = ymd(new Date());
+    t.forEach((x,i) => {
+      const cx = L + slot*i + slot/2, bh = ph*x.total/max;
+      ctx.fillStyle = ymd(x.d) === today ? css('--accent') : css('--bar');
+      if (x.total) ctx.fillRect(cx-bw/2, T+ph-bh, bw, bh);
+      ctx.fillStyle = css('--muted'); ctx.textAlign='center'; ctx.textBaseline='top';
+      const lbl = view==='week' ? DOW[i] : x.d.getDate();
+      if (view==='week' || i%(t.length>20?3:1)===0 || i===t.length-1) ctx.fillText(lbl, cx, h-B+6);
+      if (view==='week' && x.total){ ctx.textBaseline='bottom'; ctx.fillStyle=css('--ink'); ctx.fillText(x.total, cx, T+ph-bh-2); }
+    });
+    $('chart').setAttribute('aria-label', `${view} chart of daily totals`);
+  }
+  window.addEventListener('resize', render);
+  matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change', render);
+
+  // ---------- XLSX export (no libraries) ----------
+  const CRC = (() => { const t = new Uint32Array(256); for (let n=0;n<256;n++){ let c=n; for (let k=0;k<8;k++) c = c&1 ? 0xEDB88320^(c>>>1) : c>>>1; t[n]=c>>>0; } return t; })();
+  const crc32 = b => { let c = 0xFFFFFFFF; for (let i=0;i<b.length;i++) c = CRC[(c^b[i])&255]^(c>>>8); return (c^0xFFFFFFFF)>>>0; };
+  function zip(files){ // [{name, data:string}] stored (no compression)
+    const enc = new TextEncoder(), parts = [], central = []; let off = 0;
+    const d = new Date(), dosT = (d.getHours()<<11)|(d.getMinutes()<<5)|(d.getSeconds()>>1),
+          dosD = ((d.getFullYear()-1980)<<9)|((d.getMonth()+1)<<5)|d.getDate();
+    for (const f of files){
+      const name = enc.encode(f.name), data = enc.encode(f.data), crc = crc32(data);
+      const lh = new DataView(new ArrayBuffer(30));
+      lh.setUint32(0,0x04034b50,true); lh.setUint16(4,20,true); lh.setUint16(6,0x0800,true); lh.setUint16(8,0,true);
+      lh.setUint16(10,dosT,true); lh.setUint16(12,dosD,true); lh.setUint32(14,crc,true);
+      lh.setUint32(18,data.length,true); lh.setUint32(22,data.length,true); lh.setUint16(26,name.length,true); lh.setUint16(28,0,true);
+      parts.push(new Uint8Array(lh.buffer), name, data);
+      const ch = new DataView(new ArrayBuffer(46));
+      ch.setUint32(0,0x02014b50,true); ch.setUint16(4,20,true); ch.setUint16(6,20,true); ch.setUint16(8,0x0800,true); ch.setUint16(10,0,true);
+      ch.setUint16(12,dosT,true); ch.setUint16(14,dosD,true); ch.setUint32(16,crc,true);
+      ch.setUint32(20,data.length,true); ch.setUint32(24,data.length,true); ch.setUint16(28,name.length,true);
+      ch.setUint32(42,off,true);
+      central.push(new Uint8Array(ch.buffer), name);
+      off += 30 + name.length + data.length;
+    }
+    const cSize = central.reduce((s,p)=>s+p.length,0);
+    const end = new DataView(new ArrayBuffer(22));
+    end.setUint32(0,0x06054b50,true); end.setUint16(8,files.length,true); end.setUint16(10,files.length,true);
+    end.setUint32(12,cSize,true); end.setUint32(16,off,true);
+    return new Blob([...parts, ...central, new Uint8Array(end.buffer)], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+  }
+  const esc = s => String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+  const serial = ds => { const [y,m,d] = ds.split('-').map(Number); return (Date.UTC(y,m-1,d) - Date.UTC(1899,11,30)) / 86400000; };
+  const colL = i => String.fromCharCode(65+i);
+  // cell: {v, t:'s'|'n', s:styleIndex}
+  function sheetXml(rows, widths){
+    const cols = `<cols>${widths.map((w,i)=>`<col min="${i+1}" max="${i+1}" width="${w}" customWidth="1"/>`).join('')}</cols>`;
+    const body = rows.map((r,ri) => `<row r="${ri+1}">` + r.map((c,ci) => {
+      const ref = colL(ci)+(ri+1), s = c.s ? ` s="${c.s}"` : '';
+      return c.t === 's' ? `<c r="${ref}" t="inlineStr"${s}><is><t>${esc(c.v)}</t></is></c>` : `<c r="${ref}"${s}><v>${c.v}</v></c>`;
+    }).join('') + `</row>`).join('');
+    return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews>${cols}<sheetData>${body}</sheetData></worksheet>`;
+  }
+  function buildXlsx(){
+    const sorted = [...entries].sort((a,b) => a.date === b.date ? toMin(a.time)-toMin(b.time) : a.date < b.date ? -1 : 1);
+    const H = v => ({ v, t:'s', s:3 });
+    const s1 = [[H('Date'),H('Day'),H('Time (24h)'),H('Amount (mL)')]];
+    sorted.forEach(e => s1.push([{v:serial(e.date),s:1},{v:DOW[(parseYmd(e.date).getDay()+6)%7],t:'s'},{v:toMin(e.time)/1440,s:2},{v:e.ml}]));
+    const days = {}; sorted.forEach(e => { (days[e.date] ||= []).push(e.ml); });
+    const s2 = [[H('Date'),H('Day'),H('Entries'),H('Total (mL)'),H('Average (mL)'),H('Max (mL)')]];
+    Object.keys(days).sort().forEach(d => { const v = days[d], tot = v.reduce((a,b)=>a+b,0);
+      s2.push([{v:serial(d),s:1},{v:DOW[(parseYmd(d).getDay()+6)%7],t:'s'},{v:v.length},{v:tot},{v:Math.round(tot/v.length)},{v:Math.max(...v)}]); });
+    const ns = 'http://schemas.openxmlformats.org';
+    return zip([
+      { name:'[Content_Types].xml', data:`<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="${ns}/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/xl/worksheets/sheet2.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/></Types>` },
+      { name:'_rels/.rels', data:`<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="${ns}/package/2006/relationships"><Relationship Id="rId1" Type="${ns}/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>` },
+      { name:'xl/workbook.xml', data:`<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="${ns}/spreadsheetml/2006/main" xmlns:r="${ns}/officeDocument/2006/relationships"><sheets><sheet name="Entries" sheetId="1" r:id="rId1"/><sheet name="Daily totals" sheetId="2" r:id="rId2"/></sheets></workbook>` },
+      { name:'xl/_rels/workbook.xml.rels', data:`<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="${ns}/package/2006/relationships"><Relationship Id="rId1" Type="${ns}/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="${ns}/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet2.xml"/><Relationship Id="rId3" Type="${ns}/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>` },
+      { name:'xl/styles.xml', data:`<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="${ns}/spreadsheetml/2006/main"><numFmts count="2"><numFmt numFmtId="164" formatCode="yyyy-mm-dd"/><numFmt numFmtId="165" formatCode="hh:mm"/></numFmts><fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Calibri"/></font></fonts><fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills><borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="4"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="164" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/><xf numFmtId="165" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/><xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1"/></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>` },
+      { name:'xl/worksheets/sheet1.xml', data: sheetXml(s1, [13,7,12,14]) },
+      { name:'xl/worksheets/sheet2.xml', data: sheetXml(s2, [13,7,10,12,14,11]) },
+    ]);
+  }
+  function download(blob, name){
+    const url = URL.createObjectURL(blob), a = document.createElement('a');
+    a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 4000);
+  }
+  async function deliver(blob, name){
+    const file = new File([blob], name, { type: blob.type });
+    if (navigator.canShare && navigator.canShare({ files:[file] })) {
+      try { await navigator.share({ files:[file], title: name }); return; } catch (e) { if (e.name === 'AbortError') return; }
+    }
+    download(blob, name);
+  }
+  $('xlsxBtn').onclick = () => {
+    if (!entries.length) return toast('No entries to export yet');
+    const name = `bladder-diary-${ymd(new Date())}.xlsx`;
+    download(buildXlsx(), name); toast('Excel file downloaded');
+  };
+  window.__buildXlsx = buildXlsx; // used for testing
+
+  // ---------- backup / restore ----------
+  $('backupBtn').onclick = () => deliver(new Blob([JSON.stringify({ app:'bladder-diary', version:1, entries }, null, 1)], { type:'application/json' }), `bladder-diary-backup-${ymd(new Date())}.json`);
+  $('restoreBtn').onclick = () => $('restoreFile').click();
+  $('restoreFile').onchange = async ev => {
+    const f = ev.target.files[0]; if (!f) return;
+    try {
+      const data = JSON.parse(await f.text()), list = Array.isArray(data) ? data : data.entries;
+      const valid = list.filter(e => /^\d{4}-\d{2}-\d{2}$/.test(e.date) && normTime(e.time) && Number.isFinite(+e.ml));
+      const have = new Set(entries.map(e => e.id));
+      let added = 0;
+      valid.forEach(e => { if (!have.has(e.id)) { entries.push({ id: e.id || Math.random().toString(36).slice(2), date:e.date, time:normTime(e.time), ml:+e.ml }); added++; } });
+      save(); render(); toast(`Restored ${added} entr${added===1?'y':'ies'}`);
+    } catch { toast('Could not read that backup file'); }
+    ev.target.value = '';
+  };
+
+  // ---------- misc ----------
+  let tt; function toast(msg){ const t = $('toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(tt); tt = setTimeout(()=>t.classList.remove('show'), 2200); }
+
+  let deferred;
+  window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); deferred = e; $('installBtn').hidden = false; });
+  $('installBtn').onclick = async () => { if (!deferred) return; deferred.prompt(); await deferred.userChoice; deferred = null; $('installBtn').hidden = true; };
+  if ('serviceWorker' in navigator) window.addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(()=>{}));
+
+  render();
+})();
+</script>
+</body>
+</html>
